@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
-import { BookOpen, HelpCircle, LogOut, Newspaper, Package, Plus } from 'lucide-react';
+import { BookOpen, Clapperboard, HelpCircle, LogOut, Newspaper, Package, Plus } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { ProjectSummary, ProjectTable, useProjects } from '@/hooks/useProjects';
@@ -221,8 +221,9 @@ const Home: React.FC = () => {
         <ProjectSection table="quizzes" title={t('Quizzes')} noun="quiz" icon={HelpCircle} basePath="/builder" />
         <ProjectSection table="advertorials" title={t('Advertorials')} noun="advertorial" icon={Newspaper} basePath="/advertorial-builder" />
 
-        <section aria-label={t('Other tools')} className="grid gap-3 sm:grid-cols-2">
+        <section aria-label={t('Other tools')} className="grid gap-3 sm:grid-cols-3">
           {[
+            { label: t('Ad Studio'), description: t('AI animated ads with Claude'), icon: Clapperboard, path: '/ad-studio' },
             { label: t('Info'), description: t('Classrooms and lessons'), icon: BookOpen, path: '/info' },
             { label: t('Orders'), description: t('Order tracking pages'), icon: Package, path: '/orders' },
           ].map((tool) => (

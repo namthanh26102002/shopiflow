@@ -1,6 +1,6 @@
 # Shopiflow Pro
 
-A multi-tenant SaaS for dropshipping operators, built as four modules on a
+A multi-tenant SaaS for dropshipping operators, built as five modules on a
 shared auth and custom-domain layer.
 
 | Module | Routes | Purpose |
@@ -9,6 +9,7 @@ shared auth and custom-domain layer.
 | Advertorial builder | `/advertorial-builder`, `/advertorial/:id` | Block-based advertorial/landing pages with rich text and analytics |
 | Info (LMS) | `/info/*` | Classrooms, lessons, document editor, student view |
 | Orders | `/orders/*` | Order tracking with public timelines |
+| Ad Studio | `/ad-studio`, `/ad-studio/:adId` | AI animated ads (Pixar / claymation) made step by step with Claude |
 
 Customers can publish quizzes and advertorials on their own domains. A
 non-recognised hostname routes through `SlugResolver` instead of the app
@@ -123,8 +124,8 @@ src/
   pages/        Route components
 supabase/
   migrations/   Schema history — applied in filename order
-  functions/    access-code · admin-users · check-dns · track-visit ·
-                verify_domain
+  functions/    access-code · ad-studio · admin-users · check-dns ·
+                track-visit · verify_domain · _shared/
   seed-dev.sql  Dev bootstrap (access code + admin role)
 ```
 
@@ -191,6 +192,44 @@ An unlisted host is treated as a customer domain and routed to `SlugResolver`.
 
 `verify_domain` is a leftover Caddy on-demand-TLS hook from the previous
 hosting setup. Vercel terminates TLS itself, so nothing calls it.
+
+## Ad Studio
+
+Ad Studio turns the *AI Animation Workflow Prompt Document* (a Notion
+playbook for Pixar- and claymation-style animated ads) into a guided tool.
+Each ad is a row in `ad_projects` holding the seller's brief, their creative
+direction, one conversation with Claude and a production checklist.
+
+The steps follow the document:
+
+| Step in the app | Workflow step | What happens |
+|---|---|---|
+| Research brief | 3 | The Master Research Prompt, filled with the brand, website and product; Claude searches the web |
+| Creative direction | 4 | Claude asks what it needs; the seller answers with the style, the format variant, the angle, the characters, the customer, the proof point and the CTA |
+| Script | 5 | A 60-second script with 5 hooks, in two columns, iterated in the chat |
+| Start frames | 6–7 | Nano Banana Pro prompts P1…Pn, each in its own block with a copy button |
+| Animation | 8–9 | Kling / Veo / Seedream prompts, one per frame pair |
+| Voice & music | 11 | ElevenLabs and Suno briefs (before the frames for sung-VO claymation) |
+| Edit & export | 10 | A checklist for CapCut, upscaling and captions |
+
+Claude runs in the `ad-studio` edge function. Its system prompt is the
+workflow's Claude Project setup: the *Claude Project System Instructions* plus
+the three knowledge documents, which are kept, as exported, in
+`supabase/functions/_shared/adStudioKnowledge.ts`. The app imports the same
+file for its in-app **Playbook** and for the Master Research Prompt, so there is
+one copy of the documents. To update it, re-export the Notion page as Markdown
+and regenerate the file rather than editing it by hand.
+
+Setup:
+
+```sh
+npx supabase db push                                  # creates ad_projects
+npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
+npx supabase functions deploy ad-studio
+```
+
+Only signed-in users can call the function, and every call costs API credit.
+A research step with web search costs more than the other steps.
 
 ## Project limits
 

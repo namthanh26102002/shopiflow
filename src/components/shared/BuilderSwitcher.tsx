@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Check, ChevronDown, HelpCircle, Languages, Newspaper, BookOpen, Package, LayoutDashboard } from 'lucide-react';
+import { Check, ChevronDown, Clapperboard, HelpCircle, Languages, Newspaper, BookOpen, Package, LayoutDashboard } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,6 +19,7 @@ const builders = [
   { id: 'home', name: msg('Home'), description: msg('All your projects'), icon: LayoutDashboard, path: '/home' },
   { id: 'quiz', name: msg('Quiz Builder'), description: msg('Product recommendation quizzes'), icon: HelpCircle, path: '/builder' },
   { id: 'advertorial', name: msg('Advertorial Builder'), description: msg('High-converting landing pages'), icon: Newspaper, path: '/advertorial-builder' },
+  { id: 'ad-studio', name: msg('Ad Studio'), description: msg('AI animated ads with Claude'), icon: Clapperboard, path: '/ad-studio' },
   { id: 'info', name: msg('Info'), description: msg('Classrooms and lessons'), icon: BookOpen, path: '/info' },
   { id: 'orders', name: msg('Orders'), description: msg('Tracking simulation'), icon: Package, path: '/orders' },
 ];

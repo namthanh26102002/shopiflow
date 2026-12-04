@@ -129,6 +129,45 @@ export type Database = {
         }
         Relationships: []
       }
+      ad_projects: {
+        Row: {
+          brief: Json
+          checklist: Json
+          created_at: string
+          direction: Json
+          id: string
+          messages: Json
+          stage: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          brief?: Json
+          checklist?: Json
+          created_at?: string
+          direction?: Json
+          id?: string
+          messages?: Json
+          stage?: string
+          title?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          brief?: Json
+          checklist?: Json
+          created_at?: string
+          direction?: Json
+          id?: string
+          messages?: Json
+          stage?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       advertorials: {
         Row: {
           blocks: Json

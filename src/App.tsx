@@ -28,6 +28,8 @@ const InfoLessonView = lazy(() => import("./pages/InfoLessonView"));
 const Orders = lazy(() => import("./pages/Orders"));
 const OrderDetail = lazy(() => import("./pages/OrderDetail"));
 const OrderManage = lazy(() => import("./pages/OrderManage"));
+const AdStudio = lazy(() => import("./pages/AdStudio"));
+const AdStudioProject = lazy(() => import("./pages/AdStudioProject"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
@@ -103,6 +105,8 @@ const App = () => (
                 </ProtectedRoute>
               }
             />
+            <Route path="/ad-studio" element={<ProtectedRoute><AdStudio /></ProtectedRoute>} />
+            <Route path="/ad-studio/:adId" element={<ProtectedRoute><AdStudioProject /></ProtectedRoute>} />
             <Route path="/info" element={<Info />} />
             <Route
               path="/info/manage"

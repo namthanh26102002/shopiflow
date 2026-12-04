@@ -1,0 +1,175 @@
+// Ad Studio projects: one animated ad each, with its brief, creative
+// direction, conversation with Claude and production checklist.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { supabase } from '@/integrations/supabase/client';
+import type { Json } from '@/integrations/supabase/types';
+import { useAuth } from '@/hooks/useAuth';
+import { tr } from '@/i18n';
+import {
+  emptyBrief,
+  emptyDirection,
+  isStageId,
+  type AdBrief,
+  type AdDirection,
+  type ChatEntry,
+  type StageId,
+} from '@/lib/adStudio/playbook';
+
+export interface AdProjectSummary {
+  id: string;
+  title: string;
+  stage: StageId;
+  updated_at: string;
+}
+
+export interface AdProject extends AdProjectSummary {
+  brief: AdBrief;
+  direction: AdDirection;
+  messages: ChatEntry[];
+  checklist: Record<string, boolean>;
+}
+
+const asObject = (value: Json | null | undefined): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+const toProject = (row: {
+  id: string; title: string; stage: string; updated_at: string;
+  brief: Json; direction: Json; messages: Json; checklist: Json;
+}): AdProject => ({
+  id: row.id,
+  title: row.title,
+  stage: isStageId(row.stage) ? row.stage : 'research',
+  updated_at: row.updated_at,
+  brief: { ...emptyBrief(), ...asObject(row.brief) } as AdBrief,
+  direction: { ...emptyDirection(), ...asObject(row.direction) } as AdDirection,
+  messages: Array.isArray(row.messages) ? (row.messages as unknown as ChatEntry[]) : [],
+  checklist: asObject(row.checklist) as Record<string, boolean>,
+});
+
+export const useAdProjects = () => {
+  const { user } = useAuth();
+  const [projects, setProjects] = useState<AdProjectSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    const { data, error } = await supabase
+      .from('ad_projects')
+      .select('id, title, stage, updated_at')
+      .eq('user_id', user.id)
+      .order('updated_at', { ascending: false });
+    if (error) {
+      console.error('Error loading ad projects:', error);
+      toast.error(tr('Failed to load your projects'));
+    } else {
+      setProjects((data ?? []).map((p) => ({ ...p, stage: isStageId(p.stage) ? p.stage : 'research' })));
+    }
+    setLoading(false);
+  }, [user]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const createProject = async (): Promise<string | null> => {
+    if (!user) return null;
+    setBusy(true);
+    const { data, error } = await supabase
+      .from('ad_projects')
+      .insert({
+        user_id: user.id,
+        title: tr('Untitled ad'),
+        stage: 'research',
+        brief: emptyBrief() as unknown as Json,
+        direction: emptyDirection() as unknown as Json,
+      })
+      .select('id')
+      .single();
+    setBusy(false);
+    if (error) {
+      console.error('Error creating ad project:', error);
+      toast.error(tr('Could not create the ad'));
+      return null;
+    }
+    return data.id;
+  };
+
+  const deleteProject = async (id: string) => {
+    const { error } = await supabase.from('ad_projects').delete().eq('id', id);
+    if (error) {
+      console.error('Error deleting ad project:', error);
+      toast.error(tr('Could not delete the ad'));
+      return;
+    }
+    setProjects((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  return { projects, loading, busy, createProject, deleteProject };
+};
+
+export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+
+type Patch = Partial<Pick<AdProject, 'title' | 'stage' | 'brief' | 'direction' | 'messages' | 'checklist'>>;
+
+/** One project, with local edits saved shortly after they stop. */
+export const useAdProject = (id: string | undefined) => {
+  const [project, setProject] = useState<AdProject | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const pending = useRef<Patch>({});
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    setLoading(true);
+    supabase
+      .from('ad_projects')
+      .select('id, title, stage, updated_at, brief, direction, messages, checklist')
+      .eq('id', id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) console.error('Error loading ad project:', error);
+        if (!data) setNotFound(true);
+        else setProject(toProject(data));
+        setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [id]);
+
+  const flush = useCallback(async () => {
+    clearTimeout(timer.current);
+    if (!id || Object.keys(pending.current).length === 0) return;
+    const patch = pending.current;
+    pending.current = {};
+    setSaveState('saving');
+    const { error } = await supabase
+      .from('ad_projects')
+      .update(patch as unknown as Record<string, Json>)
+      .eq('id', id);
+    if (error) {
+      console.error('Error saving ad project:', error);
+      // Keep the unsaved fields so the next save retries them.
+      pending.current = { ...patch, ...pending.current };
+      setSaveState('error');
+    } else {
+      setSaveState('saved');
+    }
+  }, [id]);
+
+  /** Applies a change now and saves it; `immediate` skips the short delay. */
+  const update = useCallback((patch: Patch, immediate = false) => {
+    setProject((prev) => (prev ? { ...prev, ...patch } : prev));
+    pending.current = { ...pending.current, ...patch };
+    clearTimeout(timer.current);
+    if (immediate) void flush();
+    else timer.current = setTimeout(() => void flush(), 800);
+  }, [flush]);
+
+  // Save what is left when leaving the page.
+  useEffect(() => () => { void flush(); }, [flush]);
+
+  return { project, loading, notFound, saveState, update, flush };
+};
