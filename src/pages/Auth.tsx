@@ -14,6 +14,7 @@ import {
 
 import { useT, tr, trKnown } from '@/i18n';
 import { LanguageSwitch } from '@/components/shared/LanguageSwitch';
+import { ThemeSwitch } from '@/components/shared/ThemeSwitch';
 const Auth: React.FC = () => {
   const t = useT();
   const {
@@ -109,7 +110,7 @@ const Auth: React.FC = () => {
   if (user && !recoveryMode && claimCheckFailed) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background px-4">
-        <div className="fixed top-3 right-3"><LanguageSwitch /></div>
+        <div className="fixed top-3 right-3 flex items-center gap-1"><ThemeSwitch /><LanguageSwitch /></div>
         <div className="w-full max-w-sm text-center">
           <h1 className="text-2xl font-bold text-foreground mb-2">
             {t('Could not verify your account')}
@@ -132,7 +133,7 @@ const Auth: React.FC = () => {
   if (recoveryMode) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background px-4">
-        <div className="fixed top-3 right-3"><LanguageSwitch /></div>
+        <div className="fixed top-3 right-3 flex items-center gap-1"><ThemeSwitch /><LanguageSwitch /></div>
         <div className="w-full max-w-sm">
           <div className="text-center mb-8">
             <h1 className="text-2xl font-bold text-foreground mb-2">{t('Choose a new password')}</h1>
@@ -180,7 +181,7 @@ const Auth: React.FC = () => {
   if (needsAccessCode) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background px-4">
-        <div className="fixed top-3 right-3"><LanguageSwitch /></div>
+        <div className="fixed top-3 right-3 flex items-center gap-1"><ThemeSwitch /><LanguageSwitch /></div>
         <div className="w-full max-w-sm">
           <div className="text-center mb-8">
             <h1 className="text-2xl font-bold text-foreground mb-2">{t('One more step')}</h1>
@@ -233,7 +234,7 @@ const Auth: React.FC = () => {
   if (mode === 'forgot') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background px-4">
-        <div className="fixed top-3 right-3"><LanguageSwitch /></div>
+        <div className="fixed top-3 right-3 flex items-center gap-1"><ThemeSwitch /><LanguageSwitch /></div>
         <div className="w-full max-w-sm">
           <div className="text-center mb-8">
             <h1 className="text-2xl font-bold text-foreground mb-2">{t('Reset your password')}</h1>
@@ -281,7 +282,7 @@ const Auth: React.FC = () => {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
-        <div className="fixed top-3 right-3"><LanguageSwitch /></div>
+        <div className="fixed top-3 right-3 flex items-center gap-1"><ThemeSwitch /><LanguageSwitch /></div>
       <div className="w-full max-w-sm">
         {trialExpired && (
           <div className="mb-6 p-4 rounded-lg border border-destructive/50 bg-destructive/10 text-sm">

@@ -7,6 +7,25 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400..900;1,9..144,400..900&family=Archivo:ital,wght@0,400..800;1,400..700&display=swap" rel="stylesheet">
     <link rel="icon" href="/favicon.png" type="image/png" />
+    <script>
+      // Applies the dashboard's dark theme before the app loads, so dashboard
+      // pages do not flash white. Mirrors src/lib/theme.ts; "/" is left to the
+      // app, since on a customer's custom domain it is a public page.
+      (function () {
+        try {
+          var pref = localStorage.getItem('shopiflow:theme') || 'system';
+          var dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var path = location.pathname;
+          var dashboard = ['/home', '/builder', '/advertorial-builder', '/ad-studio', '/orders', '/admin', '/auth'].some(function (p) {
+            return path === p || path.indexOf(p + '/') === 0;
+          });
+          if (dark && dashboard) {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <title>Shopiflow</title>
     <meta name="description" content="Create beautiful product recommendation quizzes that guide customers to their perfect match. No coding required." />
     <meta name="author" content="Shopiflow" />

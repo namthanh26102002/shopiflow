@@ -328,7 +328,7 @@ export const LivePreview: React.FC = () => {
       <div className="flex-1 p-4 bg-secondary/30 overflow-auto">
         <div 
           className={cn(
-            "preview-frame max-w-sm mx-auto flex flex-col quiz-typography",
+            "light-scope preview-frame max-w-sm mx-auto flex flex-col quiz-typography",
             (currentQuestion?.type === 'result' || currentQuestion?.type === 'summary') ? 'min-h-[640px]' : 'aspect-[9/16]'
           )}
           style={{

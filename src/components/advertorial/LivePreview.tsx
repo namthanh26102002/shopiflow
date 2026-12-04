@@ -323,7 +323,7 @@ export const LivePreview: React.FC = () => {
     <div className="h-full flex flex-col bg-secondary/30">
       <div className="flex-1 overflow-auto p-4">
         <div 
-          className="mx-auto bg-white shadow-sm rounded-lg transition-all duration-300 max-w-[375px] relative"
+          className="light-scope mx-auto bg-white shadow-sm rounded-lg transition-all duration-300 max-w-[375px] relative"
           onDrop={handleDrop}
           onDragOver={handleDragOver}
         >

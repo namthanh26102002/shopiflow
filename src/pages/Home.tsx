@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
-import { BookOpen, HelpCircle, LogOut, Newspaper, Package, Plus } from 'lucide-react';
+import { BookOpen, Clapperboard, HelpCircle, LogOut, Newspaper, Package, Plus } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { ProjectSummary, ProjectTable, useProjects } from '@/hooks/useProjects';
@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 
 import { useDateLocale, useT, type MessageKey } from '@/i18n';
 import { LanguageSwitch } from '@/components/shared/LanguageSwitch';
+import { ThemeSwitch } from '@/components/shared/ThemeSwitch';
 const STATS_DAYS = 30;
 
 interface ProjectStats {
@@ -208,6 +209,7 @@ const Home: React.FC = () => {
         <BuilderSwitcher />
         <div className="flex items-center gap-2">
           <span className="hidden sm:inline text-xs text-muted-foreground">{user?.email}</span>
+          <ThemeSwitch />
           <LanguageSwitch />
           <Button variant="ghost" size="icon" className="w-8 h-8 text-muted-foreground hover:text-foreground" onClick={signOut} title={t('Sign out')}>
             <LogOut className="w-4 h-4" />
@@ -221,8 +223,9 @@ const Home: React.FC = () => {
         <ProjectSection table="quizzes" title={t('Quizzes')} noun="quiz" icon={HelpCircle} basePath="/builder" />
         <ProjectSection table="advertorials" title={t('Advertorials')} noun="advertorial" icon={Newspaper} basePath="/advertorial-builder" />
 
-        <section aria-label={t('Other tools')} className="grid gap-3 sm:grid-cols-2">
+        <section aria-label={t('Other tools')} className="grid gap-3 sm:grid-cols-3">
           {[
+            { label: t('Ad Studio'), description: t('AI animated ads with Claude'), icon: Clapperboard, path: '/ad-studio' },
             { label: t('Info'), description: t('Classrooms and lessons'), icon: BookOpen, path: '/info' },
             { label: t('Orders'), description: t('Order tracking pages'), icon: Package, path: '/orders' },
           ].map((tool) => (
