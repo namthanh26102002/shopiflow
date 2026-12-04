@@ -30,7 +30,42 @@ export interface AdDirection {
   lengthSeconds: number;
   aspect: '9:16' | '16:9';
   animationTool: AnimationTool;
+  /** Kling clip settings, when clips are generated in the app. */
+  clipDuration: '5' | '10';
+  clipMode: 'std' | 'pro';
+  /** Use P1 as the reference image for every other frame (the workflow's consistency tip). */
+  frameReference: boolean;
+  /** Options Claude suggested from the research, offered as one-click picks. */
+  suggestions?: DirectionSuggestions;
 }
+
+export interface DirectionSuggestions {
+  angles: string[];
+  characters: string[];
+  customers: string[];
+  proofPoints: string[];
+  ctas: string[];
+  style: AnimationStyle;
+  variant: string;
+  why: string;
+}
+
+/** Fills every field the seller left empty with Claude's first suggestion. */
+export const applySuggestions = (direction: AdDirection, s: DirectionSuggestions): AdDirection => {
+  const variant = VARIANTS.find((v) => v.id === s.variant && v.style === s.style);
+  const style = direction.style || s.style;
+  return {
+    ...direction,
+    suggestions: s,
+    style,
+    variant: direction.variant || (variant && variant.style === style ? variant.id : ''),
+    angle: direction.angle || s.angles[0] || '',
+    characters: direction.characters || s.characters[0] || '',
+    customer: direction.customer || s.customers[0] || '',
+    proofPoint: direction.proofPoint || s.proofPoints[0] || '',
+    cta: direction.cta || s.ctas[0] || '',
+  };
+};
 
 export interface ChatEntry {
   role: 'user' | 'assistant';
@@ -46,6 +81,7 @@ export const emptyBrief = (): AdBrief => ({
 export const emptyDirection = (): AdDirection => ({
   style: '', variant: '', angle: '', characters: '', customer: '', proofPoint: '', cta: '',
   lengthSeconds: 60, aspect: '9:16', animationTool: 'Kling 3.0',
+  clipDuration: '10', clipMode: 'pro', frameReference: true,
 });
 
 // ---------------------------------------------------------------------------
@@ -217,6 +253,54 @@ export const buildAudioPrompt = (direction: AdDirection): string =>
   isSungVariant(direction)
     ? 'Generate the Suno song first: a full song prompt covering genre, vocalist, instrumentation and emotional arc, with the lyrics from the script formatted into verses and chorus. Then list the song\'s beat structure (where each verse, chorus and key emphasis falls) so I can map the frames to it. Mention whether Lyric 3 Pro would suit this song better.'
     : "I'm ready for the soundtrack and voiceover. Give me the ElevenLabs voiceover direction for this variant and the Suno music brief.";
+
+/** What a step's main button sends; null where the seller must fill something in first. */
+export const stagePrompt = (stage: StageId, direction: AdDirection): string | null => {
+  switch (stage) {
+    case 'script': return buildScriptPrompt(direction);
+    case 'images': return buildImagePrompt(direction);
+    case 'animation': return buildAnimationPrompt(direction);
+    case 'audio': return buildAudioPrompt(direction);
+    default: return null;
+  }
+};
+
+/**
+ * Steps that can run on their own once the one before is done. Research and
+ * the script are the workflow's review points ("do not move on until you love
+ * it"), so they always wait for the seller.
+ */
+export const AUTO_CONTINUE_FROM: StageId[] = ['direction', 'images', 'animation'];
+
+/** One-click follow-ups for each step, in the workflow's own terms. */
+export const QUICK_CHANGES: Partial<Record<StageId, { label: MessageKey; prompt: string }[]>> = {
+  research: [
+    { label: msg('Dig deeper into reviews'), prompt: 'Dig deeper into customer reviews (Amazon, Trustpilot, Reddit, TikTok comments). Add 10 more verbatim quotes, grouped by pain point, and update the brief.' },
+    { label: msg('Find competitor angles'), prompt: 'Look at 3–5 direct competitors and the angles their ads use. Which angles are crowded, and which are open for this brand?' },
+    { label: msg('Shorter brief'), prompt: 'Condense the research brief to the 10 most useful findings for writing the ad.' },
+  ],
+  script: [
+    { label: msg('Simpler words'), prompt: 'Rewrite the voiceover so a 5-year-old could understand every line. Keep the structure and the visuals.' },
+    { label: msg('5 new hooks'), prompt: 'Give me 5 new hook variations: declarative statements, not questions, with specific numbers where possible.' },
+    { label: msg('Punchier'), prompt: 'Make the script punchier: cut every line that does not earn its place, and tighten the agitation.' },
+    { label: msg('Try another angle'), prompt: 'Write an alternative version of the script with a different angle from the research. Keep the same style and variant.' },
+    { label: msg('Make a 30-second cut'), prompt: 'Make a 30-second cut of this script: keep the strongest hook, one agitation beat, the product, one proof point and the CTA.' },
+  ],
+  images: [
+    { label: msg('Make characters consistent'), prompt: 'Rewrite the frame prompts so every recurring character and set is described identically in each prompt (same colours, materials, proportions), and say which frames should use P1 as a reference image.' },
+    { label: msg('Simpler scenes'), prompt: 'Simplify the frame prompts: one clear subject per frame, fewer props, plain backgrounds. Keep the numbering.' },
+    { label: msg('Add a product hero frame'), prompt: 'Add a product hero frame prompt (the product alone in the chosen style, for placing into scenes and the end card) as the next P number.' },
+  ],
+  animation: [
+    { label: msg('Simpler motion'), prompt: 'Simplify every animation prompt: one main motion per clip, no background motion, gentle camera. Keep the numbering.' },
+    { label: msg('Add camera moves'), prompt: 'Add a specific camera move to each animation prompt (slow push-in, orbit, tilt) that suits the beat of the script.' },
+    { label: msg('Fix a clip'), prompt: 'One of the clips animated badly. Give me a simpler alternative prompt for each clip, marked as a fallback.' },
+  ],
+  audio: [
+    { label: msg('Another voice'), prompt: 'Suggest a different ElevenLabs voice direction (age, accent, energy, pacing) and explain when it would beat the first one.' },
+    { label: msg('Another music style'), prompt: 'Give me an alternative Suno music brief in a different genre that still fits the brand and the pacing.' },
+  ],
+};
 
 // ---------------------------------------------------------------------------
 // Tips shown beside each stage (the workflow's own advice)

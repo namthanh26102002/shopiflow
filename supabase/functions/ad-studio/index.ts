@@ -6,6 +6,13 @@
 // Project System Instructions plus the three knowledge documents (Steps 1-2 of
 // the workflow). It never changes between requests, so it is cached.
 //
+// When the seller has connected an MCP server (e.g. a hosted Kling MCP) and
+// turned it on, Claude can also call that server's tools in the conversation.
+//
+// POST { messages } streams the next reply. POST { mode: 'suggest-direction',
+// messages } instead returns JSON options for the creative direction form,
+// read from the research so far.
+//
 // Requires the ANTHROPIC_API_KEY secret:
 //   npx supabase secrets set ANTHROPIC_API_KEY=...
 import Anthropic from 'npm:@anthropic-ai/sdk@1.17.0';
@@ -17,6 +24,7 @@ import {
   STYLE_GUIDE,
   SYSTEM_INSTRUCTIONS,
 } from '../_shared/adStudioKnowledge.ts';
+import { loadConnection } from '../_shared/adStudioConnections.ts';
 
 const MODEL = 'claude-opus-5-5';
 const MAX_MESSAGES = 120;
@@ -36,6 +44,7 @@ Formatting rules, so the app can render and copy your output:
 - Put every animation prompt in its own fenced code block, preceded by a heading such as "### V1 (P1 → P2)".
 - Put every ElevenLabs voice prompt and every Suno prompt in its own fenced code block with a heading naming it.
 - Image prompts, animation prompts and Suno style prompts are always written in English, because the generation models work best in English, whatever language the voiceover is in.
+- If MCP tools for generating images or video are available and the user asks you to generate something, use them, then list each result's link under the prompt it came from.
 - End each step's output with one short line telling the user what to do next in the workflow (for example, review the brief and move on to the clarifying questions).`;
 
 const SYSTEM_PROMPT = [
@@ -48,6 +57,36 @@ const SYSTEM_PROMPT = [
 ].join('\n\n');
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
+
+// Offered on every request (not only for research), so the cached prefix never changes.
+const SERVER_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
+  { type: 'web_search_20260209', name: 'web_search', max_uses: 10 },
+  { type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 10 },
+];
+
+const MCP_SERVER_NAME = 'seller_tools';
+
+// The creative-direction form, filled in from the research (Step 4).
+const DIRECTION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['angles', 'characters', 'customers', 'proofPoints', 'ctas', 'style', 'variant', 'why'],
+  properties: {
+    angles: { type: 'array', items: { type: 'string' }, description: '3 distinct angles / story directions, one sentence each' },
+    characters: { type: 'array', items: { type: 'string' }, description: '3 castable character sets, e.g. "Grumpy Dark Spot, Glowly bottle as hero"' },
+    customers: { type: 'array', items: { type: 'string' }, description: '3 specific primary customers, each one person with a name, age and situation' },
+    proofPoints: { type: 'array', items: { type: 'string' }, description: '3 hero proof points from the research (stats, reviews, guarantees)' },
+    ctas: { type: 'array', items: { type: 'string' }, description: '3 CTA + offer lines' },
+    style: { type: 'string', enum: ['pixar', 'claymation'] },
+    variant: {
+      type: 'string',
+      enum: ['pixar-cast', 'pixar-narrator', 'pixar-hybrid', 'pixar-follow', 'clay-spoken', 'clay-sung', 'clay-multi', 'clay-follow'],
+    },
+    why: { type: 'string', description: 'One or two sentences on why this style and variant fit the brand' },
+  },
+};
+
+const SUGGEST_PROMPT = `Based on the research so far, suggest options for the creative direction (Step 4) so I can pick instead of typing. Give exactly 3 options for each field, best first, grounded in the research and the customer language you found. Recommend one animation style and format variant from the style guide (variant ids: pixar-cast, pixar-narrator, pixar-hybrid, pixar-follow, clay-spoken, clay-sung, clay-multi, clay-follow). Answer only with the JSON.`;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -93,11 +132,46 @@ Deno.serve(async (req) => {
   const { data: userData, error: userError } = await admin.auth.getUser(token);
   if (userError || !userData?.user) return json({ error: 'Unauthorized' }, 401);
 
-  const body = await req.json().catch(() => null);
-  const parsed = parseMessages((body as { messages?: unknown } | null)?.messages);
+  const body = await req.json().catch(() => null) as { messages?: unknown; mode?: unknown } | null;
+  const suggest = body?.mode === 'suggest-direction';
+  // Suggestions are asked after the last reply, so that conversation may end with Claude.
+  const raw = suggest && Array.isArray(body?.messages)
+    ? [...body.messages, { role: 'user', content: SUGGEST_PROMPT }]
+    : body?.messages;
+  const parsed = parseMessages(raw);
   if (typeof parsed === 'string') return json({ error: parsed }, 400);
 
   const client = new Anthropic({ apiKey });
+
+  if (suggest) {
+    try {
+      const message = await client.beta.messages.create({
+        model: MODEL,
+        max_tokens: 8000,
+        // A quick pick-list, not a deliberate piece of work.
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: DIRECTION_SCHEMA } },
+        system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+        messages: parsed.map((m) => ({ role: m.role, content: m.content })),
+      });
+      const text = message.content.find((b) => b.type === 'text');
+      if (message.stop_reason !== 'end_turn' || !text || text.type !== 'text') {
+        return json({ error: 'Claude could not suggest options this time. Try again.' }, 502);
+      }
+      return json(JSON.parse(text.text));
+    } catch (err) {
+      console.error('ad-studio suggest failed', err);
+      return json({ error: 'Claude could not suggest options this time. Try again.' }, 502);
+    }
+  }
+
+  // The seller's own MCP server, if connected and switched on.
+  let mcp: { url: string; token: string | null } | null = null;
+  try {
+    const row = await loadConnection(admin, userData.user.id);
+    if (row?.mcp_url && row.mcp_enabled) mcp = { url: row.mcp_url, token: row.mcp_token };
+  } catch (err) {
+    console.warn('could not load MCP connection', err);
+  }
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -106,6 +180,8 @@ Deno.serve(async (req) => {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
 
       const messages: Anthropic.Beta.BetaMessageParam[] = parsed.map((m) => ({ role: m.role, content: m.content }));
+      const betas: Anthropic.Beta.AnthropicBeta[] = ['server-side-fallback-2026-07-01'];
+      if (mcp) betas.push('mcp-client-2025-11-20');
 
       try {
         for (let turn = 0; turn <= MAX_CONTINUATIONS; turn++) {
@@ -116,11 +192,13 @@ Deno.serve(async (req) => {
               thinking: { type: 'adaptive' },
               output_config: { effort: 'high' },
               // A declined request is re-run on a fallback model in the same call.
-              betas: ['server-side-fallback-2026-07-01'],
+              betas,
               fallbacks: 'default',
               system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-              // Always offered (not only for research), so the cached prefix never changes.
-              tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 10 }],
+              tools: mcp ? [...SERVER_TOOLS, { type: 'mcp_toolset', mcp_server_name: MCP_SERVER_NAME }] : SERVER_TOOLS,
+              ...(mcp
+                ? { mcp_servers: [{ type: 'url' as const, name: MCP_SERVER_NAME, url: mcp.url, ...(mcp.token ? { authorization_token: mcp.token } : {}) }] }
+                : {}),
               messages,
             },
             { signal: req.signal },
@@ -130,7 +208,9 @@ Deno.serve(async (req) => {
             if (event.type === 'content_block_start') {
               const block = event.content_block;
               if (block.type === 'thinking') send({ type: 'status', status: 'thinking' });
-              else if (block.type === 'server_tool_use') send({ type: 'status', status: 'searching' });
+              else if (block.type === 'server_tool_use') send({ type: 'status', status: block.name === 'web_fetch' ? 'reading' : 'searching' });
+              else if (block.type === 'mcp_tool_use') send({ type: 'status', status: 'tool', tool: block.name });
+              else if (block.type === 'mcp_tool_result' && block.is_error) send({ type: 'status', status: 'tool_error' });
               else if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
                 send({
                   type: 'sources',
@@ -163,6 +243,9 @@ Deno.serve(async (req) => {
         let error = 'Something went wrong while generating. Try again.';
         if (err instanceof Anthropic.RateLimitError) error = 'Claude is busy right now (rate limited). Try again in a minute.';
         else if (err instanceof Anthropic.AuthenticationError) error = 'The ANTHROPIC_API_KEY secret is invalid.';
+        else if (mcp && err instanceof Anthropic.BadRequestError && /mcp/i.test(err.message)) {
+          error = 'Claude could not reach your MCP server. Check its URL and token in Connections, or switch it off.';
+        }
         else if (err instanceof Anthropic.APIError && err.status === 529) error = 'Claude is overloaded right now. Try again shortly.';
         send({ type: 'error', error });
       }

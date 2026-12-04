@@ -204,11 +204,11 @@ The steps follow the document:
 
 | Step in the app | Workflow step | What happens |
 |---|---|---|
-| Research brief | 3 | The Master Research Prompt, filled with the brand, website and product; Claude searches the web |
-| Creative direction | 4 | Claude asks what it needs; the seller answers with the style, the format variant, the angle, the characters, the customer, the proof point and the CTA |
+| Research brief | 3 | The Master Research Prompt, filled with the brand, website and product; Claude searches the web and reads the site |
+| Creative direction | 4 | "Fill in from the research" has Claude propose 3 options per field (angle, characters, customer, proof point, CTA) plus a style and variant; the seller picks, or asks Claude what it needs in the chat |
 | Script | 5 | A 60-second script with 5 hooks, in two columns, iterated in the chat |
-| Start frames | 6–7 | Nano Banana Pro prompts P1…Pn, each in its own block with a copy button |
-| Animation | 8–9 | Kling / Veo / Seedream prompts, one per frame pair |
+| Start frames | 6–7 | Nano Banana Pro prompts P1…Pn; each can be generated with Kling (P1 as the reference image) or uploaded |
+| Animation | 8–9 | Kling / Veo / Seedream prompts, one per frame pair; clips V1…Vn generated with Kling from P1 → P2, P2 → P3… |
 | Voice & music | 11 | ElevenLabs and Suno briefs (before the frames for sung-VO claymation) |
 | Edit & export | 10 | A checklist for CapCut, upscaling and captions |
 
@@ -220,12 +220,44 @@ file for its in-app **Playbook** and for the Master Research Prompt, so there is
 one copy of the documents. To update it, re-export the Notion page as Markdown
 and regenerate the file rather than editing it by hand.
 
+Less manual work:
+
+- **Next: …, and run it** opens the next step and sends its prompt in one click.
+- **Run the next steps automatically** (a switch, remembered per browser) goes on
+  from the direction to the script, and from the frames to the animation and
+  audio prompts. It always stops after the research and the script, the
+  workflow's review points.
+- **Quick changes** (a dropdown per step) sends common follow-ups, such as
+  "5 new hooks" or "Simpler motion"; **Copy all prompts** copies every prompt in
+  a step's latest reply.
+
+### Kling AI
+
+**Connections** (in the Ad Studio header) links the seller's own Kling account
+in either of two ways. Both are stored in `ad_studio_connections`, which the
+browser cannot read (RLS on, no policies). Only the edge functions use it, and
+the app only sees a 4-character key hint.
+
+- **API key** (Access Key + Secret Key from Kling's developer console). The
+  `kling` edge function signs a short-lived HS256 JWT per call
+  (`supabase/functions/_shared/kling.ts`). It starts image tasks
+  (`/v1/images/generations`) and image-to-video tasks (`/v1/videos/image2video`,
+  with `image_tail` as the end frame), and the app polls them.
+  Results are stored in `ad_projects.media`. Kling's file URLs expire, so
+  sellers should download clips they keep. Region, video model and image model
+  are dropdowns, and "Other…" accepts any model name Kling adds later.
+- **MCP server**: a remote (https) MCP server with Kling tools, e.g. a hosted
+  third-party Kling MCP. When it is switched on, `ad-studio` passes it to Claude
+  through the MCP connector (`mcp_servers` + an `mcp_toolset`, beta
+  `mcp-client-2025-11-20`). Claude can then generate when asked in the chat.
+
 Setup:
 
 ```sh
-npx supabase db push                                  # creates ad_projects
+npx supabase db push                                  # creates ad_projects, ad_studio_connections
 npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
 npx supabase functions deploy ad-studio
+npx supabase functions deploy kling
 ```
 
 Only signed-in users can call the function, and every call costs API credit.

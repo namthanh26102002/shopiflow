@@ -20,6 +20,7 @@ import { BuilderSwitcher } from '@/components/shared/BuilderSwitcher';
 import { LanguageSwitch } from '@/components/shared/LanguageSwitch';
 import { ThemeSwitch } from '@/components/shared/ThemeSwitch';
 import { PlaybookDialog } from '@/components/adStudio/PlaybookDialog';
+import { ConnectionsDialog } from '@/components/adStudio/ConnectionsDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { useAdProjects } from '@/hooks/useAdProjects';
 import { useDateLocale, useT } from '@/i18n';
@@ -60,6 +61,7 @@ const AdStudio: React.FC = () => {
             </p>
           </div>
           <div className="flex gap-2">
+            <ConnectionsDialog />
             <PlaybookDialog />
             <Button size="sm" onClick={handleCreate} disabled={busy}>
               <Plus className="mr-1 h-3.5 w-3.5" />

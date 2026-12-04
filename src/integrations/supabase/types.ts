@@ -136,6 +136,7 @@ export type Database = {
           created_at: string
           direction: Json
           id: string
+          media: Json
           messages: Json
           stage: string
           title: string
@@ -148,6 +149,7 @@ export type Database = {
           created_at?: string
           direction?: Json
           id?: string
+          media?: Json
           messages?: Json
           stage?: string
           title?: string
@@ -160,6 +162,7 @@ export type Database = {
           created_at?: string
           direction?: Json
           id?: string
+          media?: Json
           messages?: Json
           stage?: string
           title?: string

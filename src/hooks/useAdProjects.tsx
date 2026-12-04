@@ -15,6 +15,7 @@ import {
   type ChatEntry,
   type StageId,
 } from '@/lib/adStudio/playbook';
+import { asMedia, type AdMedia } from '@/lib/adStudio/media';
 
 export interface AdProjectSummary {
   id: string;
@@ -28,6 +29,8 @@ export interface AdProject extends AdProjectSummary {
   direction: AdDirection;
   messages: ChatEntry[];
   checklist: Record<string, boolean>;
+  /** Frames and clips generated with Kling, or uploaded. */
+  media: AdMedia;
 }
 
 const asObject = (value: Json | null | undefined): Record<string, unknown> =>
@@ -35,7 +38,7 @@ const asObject = (value: Json | null | undefined): Record<string, unknown> =>
 
 const toProject = (row: {
   id: string; title: string; stage: string; updated_at: string;
-  brief: Json; direction: Json; messages: Json; checklist: Json;
+  brief: Json; direction: Json; messages: Json; checklist: Json; media?: Json;
 }): AdProject => ({
   id: row.id,
   title: row.title,
@@ -45,6 +48,7 @@ const toProject = (row: {
   direction: { ...emptyDirection(), ...asObject(row.direction) } as AdDirection,
   messages: Array.isArray(row.messages) ? (row.messages as unknown as ChatEntry[]) : [],
   checklist: asObject(row.checklist) as Record<string, boolean>,
+  media: asMedia(row.media),
 });
 
 export const useAdProjects = () => {
@@ -109,7 +113,7 @@ export const useAdProjects = () => {
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
-type Patch = Partial<Pick<AdProject, 'title' | 'stage' | 'brief' | 'direction' | 'messages' | 'checklist'>>;
+type Patch = Partial<Pick<AdProject, 'title' | 'stage' | 'brief' | 'direction' | 'messages' | 'checklist' | 'media'>>;
 
 /** One project, with local edits saved shortly after they stop. */
 export const useAdProject = (id: string | undefined) => {
@@ -118,6 +122,9 @@ export const useAdProject = (id: string | undefined) => {
   const [notFound, setNotFound] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const pending = useRef<Patch>({});
+  // The latest project, for changes computed from it (several Kling tasks can
+  // finish between renders).
+  const latest = useRef<AdProject | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
 
   useEffect(() => {
@@ -126,14 +133,17 @@ export const useAdProject = (id: string | undefined) => {
     setLoading(true);
     supabase
       .from('ad_projects')
-      .select('id, title, stage, updated_at, brief, direction, messages, checklist')
+      .select('id, title, stage, updated_at, brief, direction, messages, checklist, media')
       .eq('id', id)
       .maybeSingle()
       .then(({ data, error }) => {
         if (cancelled) return;
         if (error) console.error('Error loading ad project:', error);
         if (!data) setNotFound(true);
-        else setProject(toProject(data));
+        else {
+          latest.current = toProject(data);
+          setProject(latest.current);
+        }
         setLoading(false);
       });
     return () => { cancelled = true; };
@@ -161,6 +171,7 @@ export const useAdProject = (id: string | undefined) => {
 
   /** Applies a change now and saves it; `immediate` skips the short delay. */
   const update = useCallback((patch: Patch, immediate = false) => {
+    if (latest.current) latest.current = { ...latest.current, ...patch };
     setProject((prev) => (prev ? { ...prev, ...patch } : prev));
     pending.current = { ...pending.current, ...patch };
     clearTimeout(timer.current);
@@ -168,8 +179,17 @@ export const useAdProject = (id: string | undefined) => {
     else timer.current = setTimeout(() => void flush(), 800);
   }, [flush]);
 
+  /** Changes the frames and clips from their latest state. */
+  const updateMedia = useCallback((change: (media: AdProject['media']) => AdProject['media'], immediate = true) => {
+    if (!latest.current) return;
+    update({ media: change(latest.current.media) }, immediate);
+  }, [update]);
+
+  /** The project as of the latest change, even before React re-renders. */
+  const current = useCallback(() => latest.current, []);
+
   // Save what is left when leaving the page.
   useEffect(() => () => { void flush(); }, [flush]);
 
-  return { project, loading, notFound, saveState, update, flush };
+  return { project, loading, notFound, saveState, update, updateMedia, current, flush };
 };

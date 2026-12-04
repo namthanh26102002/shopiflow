@@ -1,9 +1,17 @@
 // The card beside the conversation: what this step is, the workflow's advice
 // for it, the inputs it needs and the button that sends the workflow's prompt.
 import React, { useState } from 'react';
-import { ArrowRight, ChevronDown, Lightbulb, Send, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronDown, Copy, Lightbulb, Loader2, Send, Sparkles, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -12,7 +20,9 @@ import { useT, type MessageKey } from '@/i18n';
 import { cn } from '@/lib/utils';
 import {
   ANIMATION_TOOLS,
+  AUTO_CONTINUE_FROM,
   CLARIFY_PROMPT,
+  QUICK_CHANGES,
   STAGE_TIPS,
   STYLES,
   VARIANTS,
@@ -23,6 +33,7 @@ import {
   buildResearchPrompt,
   buildScriptPrompt,
   isSungVariant,
+  stagePrompt,
   productionChecklist,
   stageInfo,
   type AdBrief,
@@ -32,6 +43,8 @@ import {
   type StageInfo,
 } from '@/lib/adStudio/playbook';
 import type { AdProject } from '@/hooks/useAdProjects';
+import { codeBlocks, type AdMedia } from '@/lib/adStudio/media';
+import { ClipsBoard, FramesBoard } from './MediaBoards';
 
 interface StagePanelProps {
   project: AdProject;
@@ -44,8 +57,40 @@ interface StagePanelProps {
   onDirection: (direction: AdDirection) => void;
   onChecklist: (checklist: Record<string, boolean>) => void;
   onSend: (content: string) => void;
-  onGoTo: (stage: StageId) => void;
+  /** Opens a step; `run` sends that step's prompt straight away. */
+  onGoTo: (stage: StageId, run?: string) => void;
+  onSuggest: () => void;
+  suggesting: boolean;
+  updateMedia: (change: (media: AdMedia) => AdMedia) => void;
+  autoContinue: boolean;
+  onAutoContinue: (on: boolean) => void;
 }
+
+const LANGUAGES = ['English', 'Vietnamese', 'Spanish', 'Portuguese', 'French', 'German', 'Italian', 'Indonesian', 'Thai', 'Japanese', 'Korean', 'Chinese', 'Arabic', 'Hindi'];
+const OTHER = '__other__';
+
+/** One-click options under a field: Claude's suggestions from the research. */
+const Picks: React.FC<{ options?: string[]; value: string; onPick: (v: string) => void }> = ({ options, value, onPick }) => {
+  if (!options?.length) return null;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {options.map((o) => (
+        <button
+          key={o}
+          type="button"
+          onClick={() => onPick(o)}
+          title={o}
+          className={cn(
+            'max-w-full truncate rounded-full border px-2 py-0.5 text-left text-[11px] transition-colors',
+            value === o ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground',
+          )}
+        >
+          {o}
+        </button>
+      ))}
+    </div>
+  );
+};
 
 const Field: React.FC<{ id: string; label: string; hint?: string; children: React.ReactNode }> = ({ id, label, hint, children }) => (
   <div className="space-y-1">
@@ -91,19 +136,40 @@ const BriefForm: React.FC<{ brief: AdBrief; onChange: (b: AdBrief) => void }> = 
         <Input id="brief-brand" value={brief.brand} onChange={set('brand')} placeholder="Peptonix" />
       </Field>
       <Field id="brief-website" label={t('Website *')}>
-        <Input id="brief-website" value={brief.website} onChange={set('website')} placeholder="https://peptonix.com" />
+        <Input
+          id="brief-website"
+          value={brief.website}
+          onChange={set('website')}
+          onBlur={() => {
+            const w = brief.website.trim();
+            if (w && !/^https?:\/\//i.test(w)) onChange({ ...brief, website: `https://${w}` });
+          }}
+          placeholder="https://peptonix.com"
+        />
       </Field>
       <Field id="brief-product" label={t('Product to feature *')}>
         <Input id="brief-product" value={brief.product} onChange={set('product')} placeholder={t('e.g. Hair regrowth serum')} />
       </Field>
-      <Field id="brief-details" label={t('Product description')} hint={t('Paste the product page copy: benefits, claims, ingredients.')}>
+      <Field id="brief-details" label={t('Product description (optional)')} hint={t('Claude reads the website itself. Paste copy only for what is not on it.')}>
         <Textarea id="brief-details" rows={5} value={brief.productDetails} onChange={set('productDetails')} />
       </Field>
       <Field id="brief-notes" label={t('Anything else Claude should know')} hint={t('Review quotes, competitors, past winning ads, offers.')}>
         <Textarea id="brief-notes" rows={3} value={brief.notes} onChange={set('notes')} />
       </Field>
       <Field id="brief-language" label={t('Voiceover language')} hint={t('Image and animation prompts are always written in English.')}>
-        <Input id="brief-language" value={brief.voLanguage} onChange={set('voLanguage')} placeholder="English" />
+        <Select
+          value={LANGUAGES.includes(brief.voLanguage) ? brief.voLanguage : OTHER}
+          onValueChange={(v) => onChange({ ...brief, voLanguage: v === OTHER ? '' : v })}
+        >
+          <SelectTrigger id="brief-language"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {LANGUAGES.map((l) => <SelectItem key={l} value={l}>{t(l as MessageKey)}</SelectItem>)}
+            <SelectItem value={OTHER}>{t('Other…')}</SelectItem>
+          </SelectContent>
+        </Select>
+        {!LANGUAGES.includes(brief.voLanguage) && (
+          <Input value={brief.voLanguage} onChange={set('voLanguage')} placeholder={t('e.g. Tagalog')} aria-label={t('Voiceover language')} />
+        )}
       </Field>
     </div>
   );
@@ -115,6 +181,7 @@ const DirectionForm: React.FC<{ direction: AdDirection; onChange: (d: AdDirectio
   const text = (key: 'angle' | 'characters' | 'customer' | 'proofPoint' | 'cta') =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set(key, e.target.value);
   const variants = VARIANTS.filter((v) => !direction.style || v.style === direction.style);
+  const s = direction.suggestions;
 
   return (
     <div className="space-y-3">
@@ -142,17 +209,18 @@ const DirectionForm: React.FC<{ direction: AdDirection; onChange: (d: AdDirectio
           ))}
         </div>
         {direction.style && (() => {
-          const s = STYLES.find((x) => x.id === direction.style)!;
+          const info = STYLES.find((x) => x.id === direction.style)!;
           return (
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 rounded-md bg-secondary/40 p-2 text-[11px]">
-              <dt className="text-muted-foreground">{t('Feels like')}</dt><dd>{t(s.feelsLike)}</dd>
-              <dt className="text-muted-foreground">{t('Tone')}</dt><dd>{t(s.tone)}</dd>
-              <dt className="text-muted-foreground">{t('Best for')}</dt><dd>{t(s.bestFor)}</dd>
-              <dt className="text-muted-foreground">{t('Speed map')}</dt><dd>{s.speed}</dd>
-              <dt className="text-muted-foreground">{t('Lip-sync')}</dt><dd>{t(s.lipSync)}</dd>
+              <dt className="text-muted-foreground">{t('Feels like')}</dt><dd>{t(info.feelsLike)}</dd>
+              <dt className="text-muted-foreground">{t('Tone')}</dt><dd>{t(info.tone)}</dd>
+              <dt className="text-muted-foreground">{t('Best for')}</dt><dd>{t(info.bestFor)}</dd>
+              <dt className="text-muted-foreground">{t('Speed map')}</dt><dd>{info.speed}</dd>
+              <dt className="text-muted-foreground">{t('Lip-sync')}</dt><dd>{t(info.lipSync)}</dd>
             </dl>
           );
         })()}
+        {s?.why && <p className="text-[11px] text-muted-foreground"><Sparkles className="mr-1 inline h-3 w-3 text-primary" />{s.why}</p>}
       </div>
 
       <div className="space-y-1">
@@ -184,18 +252,23 @@ const DirectionForm: React.FC<{ direction: AdDirection; onChange: (d: AdDirectio
 
       <Field id="dir-angle" label={t('Angle / story direction')} hint={t('Which pain or desire to lead with.')}>
         <Textarea id="dir-angle" rows={2} value={direction.angle} onChange={text('angle')} />
+        <Picks options={s?.angles} value={direction.angle} onPick={(v) => set('angle', v)} />
       </Field>
       <Field id="dir-characters" label={t('Talking characters')} hint={t('Ingredients, body parts, the product itself, competing products…')}>
         <Textarea id="dir-characters" rows={2} value={direction.characters} onChange={text('characters')} />
+        <Picks options={s?.characters} value={direction.characters} onPick={(v) => set('characters', v)} />
       </Field>
       <Field id="dir-customer" label={t('Primary customer')} hint={t('One specific person, not a demographic.')}>
         <Input id="dir-customer" value={direction.customer} onChange={text('customer')} />
+        <Picks options={s?.customers} value={direction.customer} onPick={(v) => set('customer', v)} />
       </Field>
       <Field id="dir-proof" label={t('Hero proof point')}>
         <Input id="dir-proof" value={direction.proofPoint} onChange={text('proofPoint')} />
+        <Picks options={s?.proofPoints} value={direction.proofPoint} onPick={(v) => set('proofPoint', v)} />
       </Field>
       <Field id="dir-cta" label={t('CTA + offer')}>
         <Input id="dir-cta" value={direction.cta} onChange={text('cta')} placeholder={t('e.g. 20% off today, link below')} />
+        <Picks options={s?.ctas} value={direction.cta} onPick={(v) => set('cta', v)} />
       </Field>
       <div className="grid grid-cols-2 gap-2">
         <Field id="dir-length" label={t('Length')}>
@@ -254,15 +327,63 @@ const Checklist: React.FC<{ project: AdProject; onChange: (c: Record<string, boo
   );
 };
 
-/** Quick follow-ups for iterating on the script, the workflow's most important step. */
-const SCRIPT_TWEAKS: { label: MessageKey; prompt: string }[] = [
-  { label: 'Simpler words', prompt: "Rewrite the voiceover so a 5-year-old could understand every line. Keep the structure and the visuals." },
-  { label: '5 new hooks', prompt: 'Give me 5 new hook variations: declarative statements, not questions, with specific numbers where possible.' },
-  { label: 'Punchier', prompt: 'Make the script punchier: cut every line that does not earn its place, and tighten the agitation.' },
-];
+/** The step's one-click follow-ups, in a dropdown. */
+const QuickChanges: React.FC<{ stage: StageId; disabled: boolean; onSend: (c: string) => void }> = ({ stage, disabled, onSend }) => {
+  const t = useT();
+  const changes = QUICK_CHANGES[stage];
+  if (!changes?.length) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="min-w-[140px] flex-1" disabled={disabled}>
+          <Wand2 className="mr-1.5 h-3.5 w-3.5" />
+          {t('Quick changes')}
+          <ChevronDown className="ml-auto h-3.5 w-3.5 opacity-60" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t('Ask Claude to…')}</DropdownMenuLabel>
+        {changes.map((c) => (
+          <DropdownMenuItem key={c.label} onSelect={() => onSend(c.prompt)} className="text-xs">
+            {t(c.label)}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+/** Copies every prompt (code block) from the step's latest reply at once. */
+const CopyAllPrompts: React.FC<{ project: AdProject; stage: StageId }> = ({ project, stage }) => {
+  const t = useT();
+  const [copied, setCopied] = useState(false);
+  const last = [...project.messages].reverse().find((m) => m.role === 'assistant' && m.stage === stage);
+  const blocks = last ? codeBlocks(last.content) : [];
+  if (blocks.length < 2) return null;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="min-w-[140px] flex-1"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(blocks.join('\n\n'));
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          // Clipboard blocked: the per-prompt copy buttons still work.
+        }
+      }}
+    >
+      <Copy className="mr-1.5 h-3.5 w-3.5" />
+      {copied ? t('Copied') : t('Copy all {count} prompts', { count: blocks.length })}
+    </Button>
+  );
+};
 
 export const StagePanel: React.FC<StagePanelProps> = ({
   project, stage, nextStage, busy, answered, onBrief, onDirection, onChecklist, onSend, onGoTo,
+  onSuggest, suggesting, updateMedia, autoContinue, onAutoContinue,
 }) => {
   const t = useT();
   const info = stageInfo(stage);
@@ -284,13 +405,21 @@ export const StagePanel: React.FC<StagePanelProps> = ({
     const answers = buildDirectionMessage(direction, brief);
     body = (
       <>
-        <Button variant="outline" className="w-full" disabled={busy} onClick={() => onSend(CLARIFY_PROMPT)}>
-          <Lightbulb className="mr-1.5 h-4 w-4" />
-          {t('Ask Claude what it needs')}
+        <Button className="w-full" disabled={busy || suggesting || project.messages.length === 0} onClick={onSuggest}>
+          {suggesting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Wand2 className="mr-1.5 h-4 w-4" />}
+          {direction.suggestions ? t('Suggest new options') : t('Fill in from the research')}
         </Button>
-        <p className="text-[11px] text-muted-foreground">{t('Then answer below and send. You can also reply in the chat.')}</p>
+        <p className="text-[11px] text-muted-foreground">
+          {direction.suggestions
+            ? t('Empty fields were filled with Claude\'s top pick. Click another option under a field to switch.')
+            : t('Claude proposes options for every field from the research; you pick.')}
+        </p>
+        <Button variant="ghost" size="sm" className="h-7 w-full text-xs text-muted-foreground" disabled={busy} onClick={() => onSend(CLARIFY_PROMPT)}>
+          <Lightbulb className="mr-1.5 h-3.5 w-3.5" />
+          {t('Or ask Claude what it needs, in the chat')}
+        </Button>
         <DirectionForm direction={direction} onChange={onDirection} />
-        <Button className="w-full" disabled={busy} onClick={() => onSend(answers)}>
+        <Button variant={direction.suggestions ? 'default' : 'outline'} className="w-full" disabled={busy} onClick={() => onSend(answers)}>
           <Send className="mr-1.5 h-4 w-4" />
           {t('Send my direction')}
         </Button>
@@ -302,15 +431,6 @@ export const StagePanel: React.FC<StagePanelProps> = ({
     body = (
       <>
         <ActionButton label={answered ? t('Write a new version') : t('Write the script')} disabled={busy} onClick={() => onSend(prompt)} />
-        {answered && (
-          <div className="flex flex-wrap gap-1.5">
-            {SCRIPT_TWEAKS.map((tweak) => (
-              <Button key={tweak.label} variant="outline" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => onSend(tweak.prompt)}>
-                {t(tweak.label)}
-              </Button>
-            ))}
-          </div>
-        )}
         <PromptPreview text={prompt} />
       </>
     );
@@ -318,8 +438,9 @@ export const StagePanel: React.FC<StagePanelProps> = ({
     const prompt = buildImagePrompt(direction);
     body = (
       <>
-        <ActionButton label={t('Write the start-frame prompts')} disabled={busy} onClick={() => onSend(prompt)} />
+        <ActionButton label={answered ? t('Rewrite the start-frame prompts') : t('Write the start-frame prompts')} disabled={busy} onClick={() => onSend(prompt)} />
         <PromptPreview text={prompt} />
+        <FramesBoard project={project} updateMedia={updateMedia} onDirection={onDirection} />
       </>
     );
   } else if (stage === 'animation') {
@@ -334,8 +455,9 @@ export const StagePanel: React.FC<StagePanelProps> = ({
             </SelectContent>
           </Select>
         </Field>
-        <ActionButton label={t('Write the animation prompts')} disabled={busy} onClick={() => onSend(prompt)} />
+        <ActionButton label={answered ? t('Rewrite the animation prompts') : t('Write the animation prompts')} disabled={busy} onClick={() => onSend(prompt)} />
         <PromptPreview text={prompt} />
+        <ClipsBoard project={project} updateMedia={updateMedia} onDirection={onDirection} />
       </>
     );
   } else if (stage === 'audio') {
@@ -376,11 +498,33 @@ export const StagePanel: React.FC<StagePanelProps> = ({
 
       <div className="space-y-3">{body}</div>
 
-      {nextStage && (answered || !info.usesClaude) && (
-        <Button variant="secondary" className="w-full" disabled={busy} onClick={() => onGoTo(nextStage.id)}>
-          {t('Next: {stage}', { stage: t(nextStage.title) })}
-          <ArrowRight className="ml-1.5 h-4 w-4" />
-        </Button>
+      {answered && info.usesClaude && (
+        <div className="flex flex-wrap gap-2">
+          <QuickChanges stage={stage} disabled={busy} onSend={onSend} />
+          {(stage === 'images' || stage === 'animation' || stage === 'audio') && <CopyAllPrompts project={project} stage={stage} />}
+        </div>
+      )}
+
+      {nextStage && (answered || !info.usesClaude) && (() => {
+        // Opening a step and pressing its main button is one click.
+        const nextAnswered = project.messages.some((m) => m.role === 'assistant' && m.stage === nextStage.id);
+        const run = nextAnswered ? null : stagePrompt(nextStage.id, direction);
+        return (
+          <Button variant="secondary" className="w-full" disabled={busy} onClick={() => onGoTo(nextStage.id, run ?? undefined)}>
+            {run ? t('Next: {stage}, and run it', { stage: t(nextStage.title) }) : t('Next: {stage}', { stage: t(nextStage.title) })}
+            <ArrowRight className="ml-1.5 h-4 w-4" />
+          </Button>
+        );
+      })()}
+
+      {AUTO_CONTINUE_FROM.includes(stage) && (
+        <label className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
+          <span className="text-[11px]">
+            <span className="block font-medium text-foreground">{t('Run the next steps automatically')}</span>
+            <span className="block text-muted-foreground">{t('After the direction, frames and animation, Claude goes straight on. It always stops at the script for your review.')}</span>
+          </span>
+          <Switch checked={autoContinue} onCheckedChange={onAutoContinue} aria-label={t('Run the next steps automatically')} />
+        </label>
       )}
     </div>
   );

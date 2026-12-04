@@ -3,7 +3,7 @@
 // The conversation is a single thread, like the workflow's Claude Project chat:
 // every step's reply builds on what came before. Each message remembers the
 // step it was sent in, so the rail can show progress and jump to it.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -16,13 +16,32 @@ import { SaveStatus } from '@/components/shared/SaveStatus';
 import { LanguageSwitch } from '@/components/shared/LanguageSwitch';
 import { ThemeSwitch } from '@/components/shared/ThemeSwitch';
 import { PlaybookDialog } from '@/components/adStudio/PlaybookDialog';
+import { ConnectionsDialog } from '@/components/adStudio/ConnectionsDialog';
+import { useMediaPolling } from '@/components/adStudio/MediaBoards';
 import { StagePanel } from '@/components/adStudio/StagePanel';
 import { CopyButton, Markdown } from '@/components/adStudio/Markdown';
 import { useAdProject, type AdProject } from '@/hooks/useAdProjects';
 import { trKnown, useT } from '@/i18n';
 import { cn } from '@/lib/utils';
-import { stageInfo, stagesFor, type ChatEntry, type StageId } from '@/lib/adStudio/playbook';
-import { streamAdStudioReply, type AdStudioStatus } from '@/lib/adStudio/stream';
+import {
+  AUTO_CONTINUE_FROM,
+  applySuggestions,
+  stageInfo,
+  stagePrompt,
+  stagesFor,
+  type ChatEntry,
+  type StageId,
+} from '@/lib/adStudio/playbook';
+import { streamAdStudioReply, suggestDirection, type AdStudioStatus } from '@/lib/adStudio/stream';
+
+const AUTO_KEY = 'shopiflow:ad-studio:auto-continue';
+const readAuto = () => {
+  try {
+    return localStorage.getItem(AUTO_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 
 const exportMarkdown = (project: AdProject) => {
   const parts = [`# ${project.title}`, ''];
@@ -43,9 +62,13 @@ const exportMarkdown = (project: AdProject) => {
   URL.revokeObjectURL(url);
 };
 
-const StatusLine: React.FC<{ status: AdStudioStatus | null; sources: { title: string; url: string }[] }> = ({ status, sources }) => {
+const StatusLine: React.FC<{ status: AdStudioStatus | null; tool: string | null; sources: { title: string; url: string }[] }> = ({ status, tool, sources }) => {
   const t = useT();
-  const label = status === 'searching' ? t('Searching the web…') : status === 'writing' ? t('Writing…') : t('Thinking…');
+  const label = status === 'searching' ? t('Searching the web…')
+    : status === 'reading' ? t('Reading the website…')
+    : status === 'tool' ? t('Using {tool}…', { tool: tool || 'MCP' })
+    : status === 'tool_error' ? t('A tool call failed; Claude is working around it…')
+    : status === 'writing' ? t('Writing…') : t('Thinking…');
   return (
     <div className="space-y-2">
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -118,15 +141,22 @@ const AdStudioProject: React.FC = () => {
   const t = useT();
   const navigate = useNavigate();
   const { adId } = useParams<{ adId: string }>();
-  const { project, loading, notFound, saveState, update, flush } = useAdProject(adId);
+  const { project, loading, notFound, saveState, update, updateMedia, current, flush } = useAdProject(adId);
 
   const [viewStage, setViewStage] = useState<StageId | null>(null);
   const [draft, setDraft] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [partial, setPartial] = useState('');
   const [status, setStatus] = useState<AdStudioStatus | null>(null);
+  const [tool, setTool] = useState<string | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [autoContinue, setAutoContinue] = useState(readAuto);
   const [sources, setSources] = useState<{ title: string; url: string }[]>([]);
   const abortRef = useRef<AbortController | null>(null);
+  // Refs, so a reply that finishes later still sees the current settings.
+  const autoContinueRef = useRef(autoContinue);
+  autoContinueRef.current = autoContinue;
+  const streamingRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
 
@@ -138,6 +168,16 @@ const AdStudioProject: React.FC = () => {
   );
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  useMediaPolling(project?.media, updateMedia);
+
+  const changeAuto = useCallback((on: boolean) => {
+    setAutoContinue(on);
+    try {
+      localStorage.setItem(AUTO_KEY, on ? '1' : '0');
+    } catch {
+      // Not remembered, but still on for this visit.
+    }
+  }, []);
   useEffect(() => {
     if (streaming) bottomRef.current?.scrollIntoView({ block: 'end' });
   }, [partial, streaming]);
@@ -154,27 +194,55 @@ const AdStudioProject: React.FC = () => {
     );
   }
 
-  const goTo = (next: StageId) => {
+  // `run` sends the step's prompt as soon as it opens.
+  const goTo = (next: StageId, run?: string) => {
     setViewStage(next);
     update({ stage: next });
+    if (run) {
+      void send(run, { stage: next });
+      return;
+    }
     const first = threadRef.current?.querySelector(`[data-stage="${next}"]`);
     first?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const send = async (content: string, fromComposer = false) => {
+  const suggest = async () => {
+    if (suggesting) return;
+    setSuggesting(true);
+    try {
+      const latestProject = current() ?? project;
+      const history = latestProject.messages.map(({ role, content }) => ({ role, content }));
+      // The request must end with Claude's reply; drop a trailing unanswered message.
+      if (history.length && history[history.length - 1].role === 'user') history.pop();
+      const suggestions = await suggestDirection(history);
+      update({ direction: applySuggestions((current() ?? project).direction, suggestions) }, true);
+    } catch (err) {
+      toast.error(trKnown(err instanceof Error ? err.message : String(err)));
+    } finally {
+      setSuggesting(false);
+    }
+  };
+
+  const send = async (content: string, opts: { fromComposer?: boolean; stage?: StageId } = {}) => {
     const text = content.trim();
-    if (!text || streaming) return;
+    if (!text || streamingRef.current) return;
+    streamingRef.current = true;
+    const { fromComposer = false } = opts;
+    // Read the latest state: an auto-continued step runs after earlier replies
+    // were added, which this render's `project` does not have yet.
+    const latestProject = current() ?? project;
+    const stage: StageId = opts.stage ?? viewStage ?? latestProject.stage;
 
     // Naming the ad after the brief, the first time Claude is asked about it.
-    let title = project.title;
-    if (title === t('Untitled ad') && project.brief.brand.trim()) {
-      title = [project.brief.brand.trim(), project.brief.product.trim()].filter(Boolean).join(' — ');
+    let title = latestProject.title;
+    if (title === t('Untitled ad') && latestProject.brief.brand.trim()) {
+      title = [latestProject.brief.brand.trim(), latestProject.brief.product.trim()].filter(Boolean).join(' — ');
     }
 
     const now = () => new Date().toISOString();
     const userEntry: ChatEntry = { role: 'user', content: text, stage, at: now() };
     // A reply that failed before any text leaves a trailing user message; merge into it.
-    const history = [...project.messages];
+    const history = [...latestProject.messages];
     if (history.length && history[history.length - 1].role === 'user') {
       userEntry.content = `${history.pop()!.content}\n\n${text}`;
     }
@@ -184,6 +252,7 @@ const AdStudioProject: React.FC = () => {
     setStreaming(true);
     setPartial('');
     setStatus(null);
+    setTool(null);
     setSources([]);
     requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ block: 'end' }));
 
@@ -196,7 +265,7 @@ const AdStudioProject: React.FC = () => {
         withUser.map(({ role, content: c }) => ({ role, content: c })),
         {
           onText: (chunk) => { reply += chunk; setPartial(reply); },
-          onStatus: setStatus,
+          onStatus: (s, name) => { setStatus(s); if (name) setTool(name); },
           onSources: (s) => setSources((prev) => [...prev, ...s.filter((x) => !prev.some((p) => p.url === x.url))]),
         },
         controller.signal,
@@ -206,6 +275,7 @@ const AdStudioProject: React.FC = () => {
     }
 
     abortRef.current = null;
+    streamingRef.current = false;
     setStreaming(false);
     setPartial('');
     setStatus(null);
@@ -219,6 +289,21 @@ const AdStudioProject: React.FC = () => {
       // Nothing came back: take the message out again so it can be resent.
       update({ messages: history }, true);
       if (fromComposer) setDraft(text);
+    }
+
+    // Auto-continue: go straight on to the next step after a step's own button.
+    if (!failure && reply.trim() && !fromComposer && autoContinueRef.current && AUTO_CONTINUE_FROM.includes(stage)) {
+      const direction = (current() ?? latestProject).direction;
+      const order = stagesFor(direction);
+      const next = order[order.findIndex((s) => s.id === stage) + 1];
+      const answeredNext = (current() ?? latestProject).messages.some((m) => m.role === 'assistant' && m.stage === next?.id);
+      const run = next && !answeredNext && stagePrompt(next.id, direction);
+      if (next && run) {
+        streamingRef.current = false;
+        setViewStage(next.id);
+        update({ stage: next.id });
+        await send(run, { stage: next.id });
+      }
     }
   };
 
@@ -242,6 +327,7 @@ const AdStudioProject: React.FC = () => {
           <SaveStatus saving={saveState === 'saving'} failed={saveState === 'error'} onRetry={() => void flush()} />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          <ConnectionsDialog />
           <PlaybookDialog />
           <Button variant="outline" size="sm" onClick={() => exportMarkdown(project)} disabled={project.messages.length === 0}>
             <Download className="h-3.5 w-3.5 sm:mr-1.5" />
@@ -296,8 +382,13 @@ const AdStudioProject: React.FC = () => {
             onBrief={(brief) => update({ brief })}
             onDirection={(direction) => update({ direction })}
             onChecklist={(checklist) => update({ checklist })}
-            onSend={(c) => void send(c)}
+            onSend={(c) => void send(c, { stage })}
             onGoTo={goTo}
+            onSuggest={() => void suggest()}
+            suggesting={suggesting}
+            updateMedia={updateMedia}
+            autoContinue={autoContinue}
+            onAutoContinue={changeAuto}
           />
         </aside>
 
@@ -326,7 +417,7 @@ const AdStudioProject: React.FC = () => {
                   </span>
                   <div className="min-w-0 flex-1 space-y-2 rounded-xl border border-border bg-card px-4 py-3">
                     {partial && <Markdown>{partial}</Markdown>}
-                    <StatusLine status={status} sources={sources} />
+                    <StatusLine status={status} tool={tool} sources={sources} />
                   </div>
                 </div>
               )}
@@ -337,7 +428,7 @@ const AdStudioProject: React.FC = () => {
           {stageInfo(stage).usesClaude && (
             <form
               className="shrink-0 border-t border-border bg-card p-3"
-              onSubmit={(e) => { e.preventDefault(); void send(draft, true); }}
+              onSubmit={(e) => { e.preventDefault(); void send(draft, { fromComposer: true, stage }); }}
             >
               <div className="mx-auto flex max-w-3xl items-end gap-2">
                 <Textarea
@@ -346,7 +437,7 @@ const AdStudioProject: React.FC = () => {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault();
-                      void send(draft, true);
+                      void send(draft, { fromComposer: true, stage });
                     }
                   }}
                   rows={2}
