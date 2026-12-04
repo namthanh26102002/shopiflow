@@ -1098,6 +1098,7 @@ export const vi = {
   'Check failed': 'Kiểm tra thất bại',
   'Failed to load users: {reason}': 'Không tải được người dùng: {reason}',
   'Failed to reset password: {reason}': 'Không đặt lại được mật khẩu: {reason}',
+  'System': 'Theo thiết bị',
   // Ad Studio
   'Ad Studio': 'Ad Studio',
   'AI animated ads with Claude': 'Quảng cáo hoạt hình AI cùng Claude',

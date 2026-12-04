@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { SaveStatus } from '@/components/shared/SaveStatus';
 import { LanguageSwitch } from '@/components/shared/LanguageSwitch';
+import { ThemeSwitch } from '@/components/shared/ThemeSwitch';
 import { PlaybookDialog } from '@/components/adStudio/PlaybookDialog';
 import { StagePanel } from '@/components/adStudio/StagePanel';
 import { CopyButton, Markdown } from '@/components/adStudio/Markdown';
@@ -246,6 +247,7 @@ const AdStudioProject: React.FC = () => {
             <Download className="h-3.5 w-3.5 sm:mr-1.5" />
             <span className="hidden sm:inline">{t('Export')}</span>
           </Button>
+          <ThemeSwitch />
           <LanguageSwitch />
         </div>
       </header>

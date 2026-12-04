@@ -231,6 +231,20 @@ npx supabase functions deploy ad-studio
 Only signed-in users can call the function, and every call costs API credit.
 A research step with web search costs more than the other steps.
 
+## Dashboard theme
+
+Sellers pick Light, Dark or System (follow the device) from the sun/moon button in
+the headers, or from the Theme section of the module switcher. The choice is kept in
+`localStorage` (`shopiflow:theme`) and on the account (`user_metadata.dashboard_theme`),
+so it follows the seller to other devices. Logic lives in `src/lib/theme.ts`.
+
+- Only seller screens go dark (`isDashboardPath`). Public quizzes, advertorials, order
+  tracking, custom domains and `/info` (which has its own switch) stay as designed.
+- Builder previews sit in a `.light-scope` box, which restores the light palette, so
+  they show what visitors see.
+- A small script in `index.html` applies the dark class before React loads, so
+  dashboard pages don't flash white. Keep its path list in step with `theme.ts`.
+
 ## Project limits
 
 Each builder is multi-project, but there is no project list page: signing in

@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { BuilderSwitcher } from '@/components/shared/BuilderSwitcher';
 import { LanguageSwitch } from '@/components/shared/LanguageSwitch';
+import { ThemeSwitch } from '@/components/shared/ThemeSwitch';
 import { PlaybookDialog } from '@/components/adStudio/PlaybookDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { useAdProjects } from '@/hooks/useAdProjects';
@@ -42,6 +43,7 @@ const AdStudio: React.FC = () => {
         <BuilderSwitcher />
         <div className="flex items-center gap-2">
           <span className="hidden text-xs text-muted-foreground sm:inline">{user?.email}</span>
+          <ThemeSwitch />
           <LanguageSwitch />
           <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground" onClick={signOut} title={t('Sign out')}>
             <LogOut className="h-4 w-4" />

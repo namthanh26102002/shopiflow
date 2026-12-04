@@ -3,6 +3,7 @@ import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { applySavedLanguage } from '@/i18n/language';
+import { applySavedTheme } from '@/lib/theme';
 import type { Translate } from '@/i18n';
 
 // Every page loads this hook, quiz pages included, so the dashboard's
@@ -86,7 +87,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         // only good for setting a new password.
         if (event === 'PASSWORD_RECOVERY') setRecoveryMode(true);
         // The dashboard language follows the account across devices.
-        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') applySavedLanguage(session?.user);
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+          applySavedLanguage(session?.user);
+          applySavedTheme(session?.user);
+        }
         if (event === 'SIGNED_OUT') {
           setClaimCheckFailed(false);
           setAccessCodeClaimed(null);

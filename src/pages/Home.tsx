@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 
 import { useDateLocale, useT, type MessageKey } from '@/i18n';
 import { LanguageSwitch } from '@/components/shared/LanguageSwitch';
+import { ThemeSwitch } from '@/components/shared/ThemeSwitch';
 const STATS_DAYS = 30;
 
 interface ProjectStats {
@@ -208,6 +209,7 @@ const Home: React.FC = () => {
         <BuilderSwitcher />
         <div className="flex items-center gap-2">
           <span className="hidden sm:inline text-xs text-muted-foreground">{user?.email}</span>
+          <ThemeSwitch />
           <LanguageSwitch />
           <Button variant="ghost" size="icon" className="w-8 h-8 text-muted-foreground hover:text-foreground" onClick={signOut} title={t('Sign out')}>
             <LogOut className="w-4 h-4" />

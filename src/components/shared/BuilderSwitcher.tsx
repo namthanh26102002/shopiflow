@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Check, ChevronDown, Clapperboard, HelpCircle, Languages, Newspaper, BookOpen, Package, LayoutDashboard } from 'lucide-react';
+import { Check, ChevronDown, Clapperboard, SunMoon, HelpCircle, Languages, Newspaper, BookOpen, Package, LayoutDashboard } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,6 +14,8 @@ import { useInfoTheme } from '@/hooks/useInfoTheme';
 import { cn } from '@/lib/utils';
 import { DASHBOARD_LANGUAGES, msg, useDashboardLanguage, useT } from '@/i18n';
 import { useChooseLanguage } from '@/components/shared/LanguageSwitch';
+import { THEME_OPTIONS, useChooseTheme, useThemePreference } from '@/components/shared/ThemeSwitch';
+import { THEME_PREFERENCES } from '@/lib/theme';
 
 const builders = [
   { id: 'home', name: msg('Home'), description: msg('All your projects'), icon: LayoutDashboard, path: '/home' },
@@ -31,6 +33,8 @@ export const BuilderSwitcher: React.FC = () => {
   const t = useT();
   const language = useDashboardLanguage();
   const chooseLanguage = useChooseLanguage();
+  const themePreference = useThemePreference();
+  const chooseTheme = useChooseTheme();
 
   const currentBuilder = builders.find(b => location.pathname.startsWith(b.path)) || builders[1];
   const isThemedPage = location.pathname.startsWith('/info');
@@ -97,6 +101,26 @@ export const BuilderSwitcher: React.FC = () => {
             {option.label}
           </DropdownMenuItem>
         ))}
+        {/* Info pages have their own theme switch, so the dashboard theme is not offered there. */}
+        {!isThemedPage && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+              <SunMoon className="w-3.5 h-3.5" />
+              {t('Theme')}
+            </DropdownMenuLabel>
+            {THEME_PREFERENCES.map((option) => {
+              const { label, icon: OptionIcon } = THEME_OPTIONS[option];
+              return (
+                <DropdownMenuItem key={option} onClick={() => chooseTheme(option)} className="gap-2 cursor-pointer">
+                  <Check className={cn('w-3.5 h-3.5', option === themePreference ? 'opacity-100' : 'opacity-0')} />
+                  <OptionIcon className="w-3.5 h-3.5 text-muted-foreground" />
+                  {t(label)}
+                </DropdownMenuItem>
+              );
+            })}
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
